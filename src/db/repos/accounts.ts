@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { toLocalISO } from '@/lib/dates';
 import { newId, nowUtc } from '@/lib/id';
 
 import type { AccountType } from '../defaults';
@@ -19,6 +20,7 @@ type AccountRow = {
   is_shared: number;
   sort_order: number;
   archived: number;
+  opening_balance_minor: number;
 };
 
 const toAccount = (r: AccountRow): Account => ({
@@ -34,6 +36,7 @@ const toAccount = (r: AccountRow): Account => ({
   isShared: r.is_shared === 1,
   sortOrder: r.sort_order,
   archived: r.archived === 1,
+  openingBalanceMinor: r.opening_balance_minor,
 });
 
 export async function listAccounts(db: SQLiteDatabase, includeArchived = false): Promise<Account[]> {
@@ -97,12 +100,37 @@ export async function setAccountArchived(db: SQLiteDatabase, id: string, archive
   await db.runAsync('UPDATE accounts SET archived = ?, updated_at = ? WHERE id = ?', archived ? 1 : 0, nowUtc(), id);
 }
 
-/** Balance change of an account from all its transactions (income minus expense). */
-export async function accountBalances(db: SQLiteDatabase): Promise<Record<string, number>> {
-  const rows = await db.getAllAsync<{ account_id: string; balance: number }>(
-    `SELECT account_id,
-            SUM(CASE WHEN kind = 'income' THEN amount_minor ELSE -amount_minor END) AS balance
-     FROM transactions WHERE deleted_at IS NULL GROUP BY account_id`,
+/**
+ * Balance of every account as of `asOf` (default now): the opening balance,
+ * plus income, minus expenses, minus transfers out, plus transfers in. Future
+ * rows such as booked installments are left out until their date.
+ */
+export async function accountBalances(db: SQLiteDatabase, asOf: string = toLocalISO(new Date())): Promise<Record<string, number>> {
+  const rows = await db.getAllAsync<{ id: string; balance: number }>(
+    `SELECT a.id,
+            a.opening_balance_minor
+            + COALESCE((SELECT SUM(CASE WHEN t.kind = 'income' THEN t.amount_minor ELSE -t.amount_minor END)
+                        FROM transactions t
+                        WHERE t.account_id = a.id AND t.deleted_at IS NULL AND t.occurred_at <= ?), 0)
+            + COALESCE((SELECT SUM(COALESCE(t.transfer_amount_minor, t.amount_minor))
+                        FROM transactions t
+                        WHERE t.kind = 'transfer' AND t.transfer_account_id = a.id AND t.deleted_at IS NULL
+                          AND t.occurred_at <= ?), 0) AS balance
+     FROM accounts a WHERE a.deleted_at IS NULL`,
+    asOf,
+    asOf,
   );
-  return Object.fromEntries(rows.map((r) => [r.account_id, r.balance]));
+  return Object.fromEntries(rows.map((r) => [r.id, r.balance]));
+}
+
+/**
+ * Makes today's balance equal `balanceMinor` (what the bank shows) by moving
+ * the opening balance; the transactions themselves stay as they are.
+ */
+export async function setCurrentBalance(db: SQLiteDatabase, accountId: string, balanceMinor: number): Promise<void> {
+  const account = await getAccount(db, accountId);
+  if (!account) throw new Error('Account not found');
+  const current = (await accountBalances(db))[accountId] ?? account.openingBalanceMinor;
+  const opening = balanceMinor - (current - account.openingBalanceMinor);
+  await db.runAsync('UPDATE accounts SET opening_balance_minor = ?, updated_at = ? WHERE id = ?', opening, nowUtc(), accountId);
 }

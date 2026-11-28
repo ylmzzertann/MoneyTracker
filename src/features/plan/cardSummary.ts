@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { listAccounts } from '@/db/repos/accounts';
-import { accountNetSpend, futureInstallmentsByMonth } from '@/db/repos/transactions';
+import { accountNetSpend, futureInstallmentsByMonth, transfersInto } from '@/db/repos/transactions';
 import type { Account } from '@/db/types';
 import { toLocalISO } from '@/lib/dates';
 
@@ -12,6 +12,10 @@ export type CardSummary = {
   /** Null until the statement and due days are set. */
   cycle: CardCycle | null;
   lastStatementAmount: number;
+  /** Payments (transfers into the card) since the last statement closed. */
+  paidSinceClose: number;
+  /** What is still owed on the last statement after those payments. */
+  lastStatementDue: number;
   currentAmount: number;
   /** Installments booked after the open statement, per month. */
   future: { month: string; total: number }[];
@@ -28,9 +32,20 @@ export async function loadCardSummaries(db: SQLiteDatabase, now = new Date()): P
       ? await accountNetSpend(db, account.id, toLocalISO(cycle.lastStatement.start), toLocalISO(cycle.lastStatement.end))
       : 0;
     const currentAmount = cycle ? await accountNetSpend(db, account.id, toLocalISO(cycle.current.start), toLocalISO(cycle.current.end)) : 0;
+    const paidSinceClose = cycle ? await transfersInto(db, account.id, toLocalISO(cycle.current.start), toLocalISO(cycle.current.end)) : 0;
+    const lastStatementDue = Math.max(0, lastStatementAmount - paidSinceClose);
     const futureStart = cycle ? cycle.current.end : new Date(now.getFullYear(), now.getMonth() + 1, 1);
     const future = await futureInstallmentsByMonth(db, account.id, toLocalISO(futureStart));
-    out.push({ account, cycle, lastStatementAmount, currentAmount, future, futureTotal: future.reduce((a, f) => a + f.total, 0) });
+    out.push({
+      account,
+      cycle,
+      lastStatementAmount,
+      paidSinceClose,
+      lastStatementDue,
+      currentAmount,
+      future,
+      futureTotal: future.reduce((a, f) => a + f.total, 0),
+    });
   }
   return out;
 }

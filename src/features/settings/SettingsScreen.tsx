@@ -11,6 +11,7 @@ import { Sky } from '@/components/Sky';
 import { GlassCircle, Segmented, Txt } from '@/components/ui';
 import { loadRates } from '@/db/repos/fx';
 import { refreshRates } from '@/features/app/useFxRefresh';
+import { useBackup } from '@/features/backup/useBackup';
 import { exportCsv } from '@/features/export/exportCsv';
 import { requestReminderPermission } from '@/features/plan/notifications';
 import { useCategories } from '@/hooks/useCatalog';
@@ -32,6 +33,7 @@ export function SettingsScreen() {
   const fx = useQuery('fx', loadRates).data;
   const budgets = useBudgets();
   const [refreshing, setRefreshing] = useState(false);
+  const backups = useBackup();
 
   const toggleReminders = async (on: boolean) => {
     if (!on) return s.set({ notifyBills: false });
@@ -178,6 +180,25 @@ export function SettingsScreen() {
           />
         </Section>
 
+        <Section title={t('settings.backupTitle')}>
+          <Row
+            icon="backup"
+            label={t('settings.backup')}
+            value={
+              backups.busy
+                ? '…'
+                : s.lastBackupAt
+                  ? t('settings.backupLast', { date: date(new Date(s.lastBackupAt), { day: 'numeric', month: 'short', year: 'numeric' }) })
+                  : t('settings.backupNever')
+            }
+            onPress={backups.busy ? undefined : () => void backups.backup()}
+          />
+          <Row icon="restore" label={t('settings.restore')} onPress={backups.busy ? undefined : () => void backups.restore()} />
+          <Txt tone="muted" size={12} style={styles.backupHint}>
+            {t('settings.backupHint')}
+          </Txt>
+        </Section>
+
         <Section title={t('settings.comingSoon')}>
           <View style={styles.soon}>
             <Txt tone="soft" size={13} style={styles.soonText}>
@@ -199,6 +220,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   title: { letterSpacing: -1 },
   soon: { padding: 16 },
+  backupHint: { paddingHorizontal: 16, paddingVertical: 12, lineHeight: 17 },
   soonText: { lineHeight: 20 },
   version: { textAlign: 'center', marginTop: 28 },
 });

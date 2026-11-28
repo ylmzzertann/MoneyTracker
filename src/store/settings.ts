@@ -29,6 +29,8 @@ export type SettingsState = {
   notifyBudgets: boolean;
   /** Hour of the day reminders arrive. */
   reminderHour: number;
+  /** When the last backup file was made (ISO), shown in Settings. */
+  lastBackupAt: string | null;
 };
 
 type SettingsActions = {
@@ -52,6 +54,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   notifyBills: false,
   notifyBudgets: true,
   reminderHour: 9,
+  lastBackupAt: null,
 };
 
 /** Synchronous SQLite-backed storage so settings are ready on the very first render. */

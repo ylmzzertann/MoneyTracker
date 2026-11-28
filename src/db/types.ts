@@ -1,6 +1,8 @@
 import type { AccountType, CategoryKind } from './defaults';
 
 export type TxKind = CategoryKind; // 'expense' | 'income'
+/** Everything a transactions row can be: a categorised expense or income, or a transfer between accounts. */
+export type EntryKind = TxKind | 'transfer';
 export type Channel = 'store' | 'online';
 export type TxSource = 'manual' | 'receipt' | 'statement' | 'sms' | 'voice' | 'plaid' | 'recurring';
 
@@ -17,9 +19,11 @@ export type Account = {
   isShared: boolean;
   sortOrder: number;
   archived: boolean;
+  /** Balance before the first transaction in the app, so balances match the bank. */
+  openingBalanceMinor: number;
 };
 
-export type AccountInput = Omit<Account, 'id' | 'sortOrder' | 'archived'>;
+export type AccountInput = Omit<Account, 'id' | 'sortOrder' | 'archived' | 'openingBalanceMinor'>;
 
 export type Category = {
   id: string;
@@ -66,10 +70,27 @@ export type Transaction = TransactionInput & {
   source: TxSource;
 };
 
+/** Money moved from one account to another; it is neither spending nor income. */
+export type TransferInput = {
+  fromAccountId: string;
+  toAccountId: string;
+  /** Amount that left `fromAccountId`, in `currency` (that account's currency). */
+  amountMinor: number;
+  currency: string;
+  /** Amount that arrived, in the destination account's currency. */
+  toAmountMinor: number;
+  occurredAt: string; // local ISO
+  note?: string | null;
+  source?: TxSource;
+  externalId?: string | null;
+};
+
+export type Transfer = TransferInput & { id: string; note: string | null; source: TxSource };
+
 /** One row per transaction for lists; `categoryId` is the largest split. */
 export type TransactionListRow = {
   id: string;
-  kind: TxKind;
+  kind: EntryKind;
   accountId: string;
   accountName: string;
   amountMinor: number;
@@ -84,6 +105,11 @@ export type TransactionListRow = {
   recurringRuleId: string | null;
   installmentNo: number | null;
   installmentCount: number | null;
+  /** Destination of a transfer (null for expenses and income). */
+  transferAccountId: string | null;
+  transferAccountName: string | null;
+  transferAmountMinor: number | null;
+  transferCurrency: string | null;
 };
 
 /** One row per split, used by reports and charts. */
@@ -102,7 +128,7 @@ export type ReportRow = {
 export type TransactionFilter = {
   start: string;
   end: string;
-  kind?: TxKind;
+  kind?: EntryKind;
   categoryIds?: string[];
   accountId?: string;
   search?: string;

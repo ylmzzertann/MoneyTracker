@@ -64,7 +64,7 @@ export async function importLookup(
   }
   const rows = await db.getAllAsync<{ kind: TxKind; amount_minor: number; currency: string; occurred_at: string }>(
     `SELECT kind, amount_minor, currency, occurred_at FROM transactions
-     WHERE household_id = ? AND deleted_at IS NULL AND occurred_at >= ? AND occurred_at < ?`,
+     WHERE household_id = ? AND deleted_at IS NULL AND kind != 'transfer' AND occurred_at >= ? AND occurred_at < ?`,
     LOCAL_HOUSEHOLD,
     start,
     end,

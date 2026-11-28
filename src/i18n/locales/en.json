@@ -30,7 +30,8 @@
     "expense": "Expense",
     "income": "Income",
     "expenses": "Expenses",
-    "incomes": "Income"
+    "incomes": "Income",
+    "transfer": "Transfer"
   },
   "channel": {
     "store": "In store",
@@ -218,7 +219,17 @@
     "singlePayment": "Pay in full",
     "installmentChip": "{{count}} installments",
     "installmentHint": "{{count}} × {{amount}} · first one this month",
-    "savedInstallments": "Saved as {{count}} installments"
+    "savedInstallments": "Saved as {{count}} installments",
+    "from": "From",
+    "to": "To",
+    "swapAccounts": "Swap accounts",
+    "receives": "Arrives as {{amount}}",
+    "receivedAdd": "Enter amount received",
+    "receivedTitle": "Amount received",
+    "needTwoAccounts": "Add a second account to move money between them.",
+    "needRate": "No exchange rate yet: enter the amount received",
+    "savedTransfer": "Transfer saved",
+    "transferHint": "Transfers don't count as spending or income"
   },
   "onboarding": {
     "welcome": "Welcome to Money Tracker",
@@ -230,7 +241,8 @@
     "regionOther": "Other",
     "currency": "Main currency",
     "currencyHint": "Reports use this currency. Each account can still have its own currency.",
-    "start": "Let's start"
+    "start": "Let's start",
+    "restore": "I have a backup"
   },
   "settings": {
     "title": "Settings",
@@ -266,7 +278,13 @@
     "budgetNone": "Not set",
     "exported": "CSV file is ready",
     "back": "Back",
-    "import": "Import from bank (SMS, statement)"
+    "import": "Import from bank (SMS, statement)",
+    "backupTitle": "Backup",
+    "backup": "Back up data",
+    "backupLast": "Last {{date}}",
+    "backupNever": "Never",
+    "restore": "Restore from a backup",
+    "backupHint": "Your data lives only on this phone. Save the backup file to Files, iCloud Drive or Google Drive, and restore it here on a new phone."
   },
   "accounts": {
     "title": "Accounts",
@@ -290,7 +308,15 @@
     "cardDaysHint": "Used for statement amounts and payment reminders.",
     "limit": "Credit limit",
     "limitValue": "Limit: {{amount}}",
-    "removeLimit": "Remove limit"
+    "removeLimit": "Remove limit",
+    "setBalance": "Enter current balance",
+    "setDebt": "Enter current debt",
+    "balanceValue": "Balance {{amount}}",
+    "debtValue": "Debt {{amount}}",
+    "balanceNow": "Current balance",
+    "debtNow": "Current debt",
+    "debt": "Debt",
+    "balanceHint": "Enter what your bank shows today. New transactions and transfers keep it up to date."
   },
   "categoriesScreen": {
     "title": "Categories",
@@ -387,7 +413,9 @@
     "perMonth": "{{amount}} a month",
     "planDeleted": "Installment plan deleted",
     "planProgress": "{{paid}} of {{count}} paid",
-    "swipeHint": "swipe left to delete"
+    "swipeHint": "swipe left to delete",
+    "paid": "Paid",
+    "leftToPay": "{{amount}} left to pay"
   },
   "goals": {
     "title": "Goals",
@@ -629,5 +657,16 @@
     "saveCount_other": "Save {{count}}",
     "saved_one": "{{count}} transaction added",
     "saved_other": "{{count}} transactions added"
+  },
+  "backup": {
+    "restoreTitle": "Replace all data?",
+    "restoreBody_one": "The backup from {{date}} has {{count}} transaction. Everything on this phone will be replaced with it.",
+    "restoreBody_other": "The backup from {{date}} has {{count}} transactions. Everything on this phone will be replaced with it.",
+    "restoreConfirm": "Replace",
+    "restored": "Backup restored",
+    "notBackup": "This file is not a Money Tracker backup",
+    "newer": "This backup is from a newer version of the app. Update the app first.",
+    "broken": "The backup file is damaged",
+    "tooLarge": "The file is too large to be a backup"
   }
 }

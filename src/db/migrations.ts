@@ -208,6 +208,15 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (household_id, key)
   );
   `,
+  // v4 — opening balances and transfers between accounts. A transfer is one
+  // transactions row with kind 'transfer' and no splits: it leaves account_id
+  // (amount_minor, currency) and arrives in transfer_account_id
+  // (transfer_amount_minor in that account's currency).
+  `
+  ALTER TABLE accounts ADD COLUMN opening_balance_minor INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE transactions ADD COLUMN transfer_amount_minor INTEGER;
+  CREATE INDEX transactions_transfer ON transactions (transfer_account_id);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -233,7 +242,7 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
 }
 
 /** Inserts any system category that is missing (new ones can ship in app updates). */
-async function seedSystemCategories(db: SQLiteDatabase): Promise<void> {
+export async function seedSystemCategories(db: SQLiteDatabase): Promise<void> {
   const now = new Date().toISOString();
   const existing = await db.getAllAsync<{ id: string }>("SELECT id FROM categories WHERE id LIKE 'sys:%'");
   const have = new Set(existing.map((r) => r.id));

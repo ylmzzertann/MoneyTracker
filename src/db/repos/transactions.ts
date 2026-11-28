@@ -6,12 +6,15 @@ import { normalizeName } from '@/lib/text';
 import { LOCAL_HOUSEHOLD } from '../migrations';
 import type {
   Channel,
+  EntryKind,
   ReportRow,
   Transaction,
   TransactionFilter,
   TransactionInput,
   TransactionLinks,
   TransactionListRow,
+  Transfer,
+  TransferInput,
   TxKind,
   TxSource,
 } from '../types';
@@ -145,7 +148,7 @@ export async function updateTransaction(db: SQLiteDatabase, id: string, input: T
     const merchantId = await upsertMerchant(db, input.merchantName, primaryCategory(input), input.channel ?? null);
     await db.runAsync(
       `UPDATE transactions SET account_id = ?, kind = ?, amount_minor = ?, currency = ?, occurred_at = ?,
-         merchant_id = ?, note = ?, channel = ?, updated_at = ?
+         merchant_id = ?, note = ?, channel = ?, transfer_account_id = NULL, transfer_amount_minor = NULL, updated_at = ?
        WHERE id = ?`,
       input.accountId,
       input.kind,
@@ -166,6 +169,111 @@ export async function updateTransaction(db: SQLiteDatabase, id: string, input: T
     );
     await writeSplits(db, id, input, now);
   });
+}
+
+function validateTransfer(input: TransferInput) {
+  if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) {
+    throw new Error('Amount must be a positive integer in minor units');
+  }
+  if (!Number.isInteger(input.toAmountMinor) || input.toAmountMinor <= 0) {
+    throw new Error('Received amount must be a positive integer in minor units');
+  }
+  if (input.fromAccountId === input.toAccountId) throw new Error('A transfer needs two different accounts');
+}
+
+/** Inserts a transfer row; call inside a database transaction. */
+export async function insertTransfer(db: SQLiteDatabase, input: TransferInput): Promise<string> {
+  validateTransfer(input);
+  const id = newId();
+  const now = nowUtc();
+  await db.runAsync(
+    `INSERT INTO transactions (id, household_id, account_id, kind, amount_minor, currency, occurred_at, note, source,
+       external_id, transfer_account_id, transfer_amount_minor, created_at, updated_at)
+     VALUES (?, ?, ?, 'transfer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    LOCAL_HOUSEHOLD,
+    input.fromAccountId,
+    input.amountMinor,
+    input.currency,
+    input.occurredAt,
+    input.note?.trim() || null,
+    input.source ?? 'manual',
+    input.externalId ?? null,
+    input.toAccountId,
+    input.toAmountMinor,
+    now,
+    now,
+  );
+  return id;
+}
+
+export async function createTransfer(db: SQLiteDatabase, input: TransferInput): Promise<string> {
+  validateTransfer(input);
+  let id = '';
+  await db.withTransactionAsync(async () => {
+    id = await insertTransfer(db, input);
+  });
+  return id;
+}
+
+/**
+ * Saves a transfer over an existing row, which may have been an expense or
+ * income (e.g. an imported card payment): the id and import key stay, the
+ * category splits go.
+ */
+export async function updateTransfer(db: SQLiteDatabase, id: string, input: TransferInput): Promise<void> {
+  validateTransfer(input);
+  const now = nowUtc();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE transactions SET kind = 'transfer', account_id = ?, amount_minor = ?, currency = ?, occurred_at = ?,
+         transfer_account_id = ?, transfer_amount_minor = ?, merchant_id = NULL, channel = NULL, note = ?, updated_at = ?
+       WHERE id = ?`,
+      input.fromAccountId,
+      input.amountMinor,
+      input.currency,
+      input.occurredAt,
+      input.toAccountId,
+      input.toAmountMinor,
+      input.note?.trim() || null,
+      now,
+      id,
+    );
+    await db.runAsync(
+      'UPDATE transaction_splits SET deleted_at = ?, updated_at = ? WHERE transaction_id = ? AND deleted_at IS NULL',
+      now,
+      now,
+      id,
+    );
+  });
+}
+
+export async function getTransfer(db: SQLiteDatabase, id: string): Promise<Transfer | null> {
+  const r = await db.getFirstAsync<{
+    id: string;
+    account_id: string;
+    transfer_account_id: string | null;
+    amount_minor: number;
+    currency: string;
+    transfer_amount_minor: number | null;
+    occurred_at: string;
+    note: string | null;
+    source: TxSource;
+    external_id: string | null;
+  }>("SELECT * FROM transactions WHERE id = ? AND kind = 'transfer'", id);
+  if (!r || !r.transfer_account_id) return null;
+  return {
+    id: r.id,
+    fromAccountId: r.account_id,
+    toAccountId: r.transfer_account_id,
+    amountMinor: r.amount_minor,
+    currency: r.currency,
+    toAmountMinor: r.transfer_amount_minor ?? r.amount_minor,
+    occurredAt: r.occurred_at,
+    note: r.note,
+    source: r.source,
+    externalId: r.external_id,
+  };
 }
 
 export async function softDeleteTransaction(db: SQLiteDatabase, id: string): Promise<void> {
@@ -194,7 +302,7 @@ type TxRow = {
 export async function getTransaction(db: SQLiteDatabase, id: string): Promise<Transaction | null> {
   const r = await db.getFirstAsync<TxRow>(
     `SELECT t.*, m.name AS merchant_name FROM transactions t LEFT JOIN merchants m ON m.id = t.merchant_id
-     WHERE t.id = ?`,
+     WHERE t.id = ? AND t.kind != 'transfer'`,
     id,
   );
   if (!r) return null;
@@ -220,7 +328,7 @@ export async function getTransaction(db: SQLiteDatabase, id: string): Promise<Tr
 
 type ListRow = {
   id: string;
-  kind: TxKind;
+  kind: EntryKind;
   account_id: string;
   account_name: string | null;
   amount_minor: number;
@@ -235,6 +343,10 @@ type ListRow = {
   recurring_rule_id: string | null;
   installment_no: number | null;
   installment_count: number | null;
+  transfer_account_id: string | null;
+  transfer_account_name: string | null;
+  transfer_amount_minor: number | null;
+  transfer_currency: string | null;
 };
 
 export async function listTransactions(db: SQLiteDatabase, f: TransactionFilter): Promise<TransactionListRow[]> {
@@ -245,8 +357,8 @@ export async function listTransactions(db: SQLiteDatabase, f: TransactionFilter)
     params.push(f.kind);
   }
   if (f.accountId) {
-    where.push('t.account_id = ?');
-    params.push(f.accountId);
+    where.push('(t.account_id = ? OR t.transfer_account_id = ?)');
+    params.push(f.accountId, f.accountId);
   }
   if (f.categoryIds && f.categoryIds.length > 0) {
     where.push(
@@ -268,11 +380,13 @@ export async function listTransactions(db: SQLiteDatabase, f: TransactionFilter)
                ORDER BY s.amount_minor DESC LIMIT 1) AS category_id,
             (SELECT COUNT(*) FROM transaction_splits s
                WHERE s.transaction_id = t.id AND s.deleted_at IS NULL) AS split_count,
-            t.recurring_rule_id, t.installment_no, p.count AS installment_count
+            t.recurring_rule_id, t.installment_no, p.count AS installment_count,
+            t.transfer_account_id, ta.name AS transfer_account_name, t.transfer_amount_minor, ta.currency AS transfer_currency
      FROM transactions t
      LEFT JOIN installment_plans p ON p.id = t.installment_plan_id
      LEFT JOIN merchants m ON m.id = t.merchant_id
      LEFT JOIN accounts a ON a.id = t.account_id
+     LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
      WHERE ${where.join(' AND ')}
      ORDER BY t.occurred_at DESC, t.created_at DESC`,
     params,
@@ -294,6 +408,10 @@ export async function listTransactions(db: SQLiteDatabase, f: TransactionFilter)
     recurringRuleId: r.recurring_rule_id,
     installmentNo: r.installment_no,
     installmentCount: r.installment_count,
+    transferAccountId: r.transfer_account_id,
+    transferAccountName: r.transfer_account_name,
+    transferAmountMinor: r.transfer_account_id ? (r.transfer_amount_minor ?? r.amount_minor) : null,
+    transferCurrency: r.transfer_currency,
   }));
 }
 
@@ -367,34 +485,51 @@ export async function recentMerchants(db: SQLiteDatabase, categoryId: string | n
 export async function allTransactionsForExport(db: SQLiteDatabase, start: string, end: string) {
   return db.getAllAsync<{
     occurred_at: string;
-    kind: TxKind;
+    kind: EntryKind;
     amount_minor: number;
     currency: string;
     account_name: string | null;
+    transfer_account_name: string | null;
     merchant_name: string | null;
-    category_id: string;
-    split_amount_minor: number;
+    category_id: string | null;
+    split_amount_minor: number | null;
     channel: Channel | null;
     note: string | null;
   }>(
-    `SELECT t.occurred_at, t.kind, t.amount_minor, t.currency, a.name AS account_name, m.name AS merchant_name,
-            s.category_id, s.amount_minor AS split_amount_minor, t.channel, t.note
+    `SELECT t.occurred_at, t.kind, t.amount_minor, t.currency, a.name AS account_name, ta.name AS transfer_account_name,
+            m.name AS merchant_name, s.category_id, s.amount_minor AS split_amount_minor, t.channel, t.note
      FROM transactions t
-     JOIN transaction_splits s ON s.transaction_id = t.id AND s.deleted_at IS NULL
+     LEFT JOIN transaction_splits s ON s.transaction_id = t.id AND s.deleted_at IS NULL
      LEFT JOIN accounts a ON a.id = t.account_id
+     LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
      LEFT JOIN merchants m ON m.id = t.merchant_id
      WHERE t.deleted_at IS NULL AND t.occurred_at >= ? AND t.occurred_at < ?
+       AND (s.id IS NOT NULL OR t.kind = 'transfer')
      ORDER BY t.occurred_at`,
     start,
     end,
   );
 }
 
-/** Net spending on one account in [start, end): expenses minus refunds/income. */
+/** Net spending on one account in [start, end): expenses minus refunds/income (transfers are not spending). */
 export async function accountNetSpend(db: SQLiteDatabase, accountId: string, start: string, end: string): Promise<number> {
   const row = await db.getFirstAsync<{ total: number | null }>(
     `SELECT SUM(CASE WHEN kind = 'expense' THEN amount_minor ELSE -amount_minor END) AS total
-     FROM transactions WHERE deleted_at IS NULL AND account_id = ? AND occurred_at >= ? AND occurred_at < ?`,
+     FROM transactions
+     WHERE deleted_at IS NULL AND kind != 'transfer' AND account_id = ? AND occurred_at >= ? AND occurred_at < ?`,
+    accountId,
+    start,
+    end,
+  );
+  return row?.total ?? 0;
+}
+
+/** Money moved into an account in [start, end), e.g. payments towards a credit card, in its currency. */
+export async function transfersInto(db: SQLiteDatabase, accountId: string, start: string, end: string): Promise<number> {
+  const row = await db.getFirstAsync<{ total: number | null }>(
+    `SELECT SUM(COALESCE(transfer_amount_minor, amount_minor)) AS total
+     FROM transactions WHERE deleted_at IS NULL AND kind = 'transfer' AND transfer_account_id = ?
+       AND occurred_at >= ? AND occurred_at < ?`,
     accountId,
     start,
     end,
@@ -459,7 +594,7 @@ export async function historyTransactions(db: SQLiteDatabase, start: string, end
                ORDER BY s.amount_minor DESC LIMIT 1) AS category_id,
             t.recurring_rule_id, t.installment_plan_id
      FROM transactions t LEFT JOIN merchants m ON m.id = t.merchant_id
-     WHERE t.deleted_at IS NULL AND t.occurred_at >= ? AND t.occurred_at < ?
+     WHERE t.deleted_at IS NULL AND t.kind != 'transfer' AND t.occurred_at >= ? AND t.occurred_at < ?
      ORDER BY t.occurred_at`,
     start,
     end,

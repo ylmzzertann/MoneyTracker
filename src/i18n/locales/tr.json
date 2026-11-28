@@ -30,7 +30,8 @@
     "expense": "Gider",
     "income": "Gelir",
     "expenses": "Giderler",
-    "incomes": "Gelirler"
+    "incomes": "Gelirler",
+    "transfer": "Transfer"
   },
   "channel": {
     "store": "Mağazada",
@@ -218,7 +219,17 @@
     "singlePayment": "Tek çekim",
     "installmentChip": "{{count}} taksit",
     "installmentHint": "{{count}} × {{amount}} · ilki bu ay",
-    "savedInstallments": "{{count}} taksit olarak kaydedildi"
+    "savedInstallments": "{{count}} taksit olarak kaydedildi",
+    "from": "Nereden",
+    "to": "Nereye",
+    "swapAccounts": "Hesapların yerini değiştir",
+    "receives": "Karşı hesaba {{amount}}",
+    "receivedAdd": "Karşı hesaba geçen tutarı gir",
+    "receivedTitle": "Karşı hesaba geçen",
+    "needTwoAccounts": "Transfer için ikinci bir hesap ekle.",
+    "needRate": "Kur bilgisi yok: karşı hesaba geçen tutarı gir",
+    "savedTransfer": "Transfer kaydedildi",
+    "transferHint": "Transferler harcama ya da gelir sayılmaz"
   },
   "onboarding": {
     "welcome": "Money Tracker'a hoş geldin",
@@ -230,7 +241,8 @@
     "regionOther": "Diğer",
     "currency": "Ana para birimi",
     "currencyHint": "Raporlar bu para biriminde gösterilir. Her hesabın kendi para birimi olabilir.",
-    "start": "Başlayalım"
+    "start": "Başlayalım",
+    "restore": "Yedeğim var"
   },
   "settings": {
     "title": "Ayarlar",
@@ -266,7 +278,13 @@
     "budgetNone": "Belirlenmedi",
     "exported": "CSV dosyası hazır",
     "back": "Geri",
-    "import": "Bankadan içe aktar (SMS, ekstre)"
+    "import": "Bankadan içe aktar (SMS, ekstre)",
+    "backupTitle": "Yedek",
+    "backup": "Verileri yedekle",
+    "backupLast": "Son {{date}}",
+    "backupNever": "Hiç",
+    "restore": "Yedekten geri yükle",
+    "backupHint": "Verilerin yalnızca bu telefonda duruyor. Yedek dosyasını Dosyalar, iCloud Drive ya da Google Drive'a kaydet; yeni telefonda buradan geri yükle."
   },
   "accounts": {
     "title": "Hesaplar",
@@ -290,7 +308,15 @@
     "cardDaysHint": "Ekstre tutarı ve ödeme hatırlatmaları için kullanılır.",
     "limit": "Kart limiti",
     "limitValue": "Limit: {{amount}}",
-    "removeLimit": "Limiti kaldır"
+    "removeLimit": "Limiti kaldır",
+    "setBalance": "Güncel bakiyeyi gir",
+    "setDebt": "Güncel borcu gir",
+    "balanceValue": "Bakiye {{amount}}",
+    "debtValue": "Borç {{amount}}",
+    "balanceNow": "Güncel bakiye",
+    "debtNow": "Güncel borç",
+    "debt": "Borç",
+    "balanceHint": "Bankanın bugün gösterdiği tutarı gir. Yeni harcamalar ve transferler onu güncel tutar."
   },
   "categoriesScreen": {
     "title": "Kategoriler",
@@ -387,7 +413,9 @@
     "perMonth": "aylık {{amount}}",
     "planDeleted": "Taksitli alışveriş silindi",
     "planProgress": "{{paid}}/{{count}} ödendi",
-    "swipeHint": "silmek için sola kaydır"
+    "swipeHint": "silmek için sola kaydır",
+    "paid": "Ödendi",
+    "leftToPay": "Kalan {{amount}}"
   },
   "goals": {
     "title": "Hedefler",
@@ -629,5 +657,16 @@
     "saveCount_other": "{{count}} işlemi kaydet",
     "saved_one": "{{count}} işlem eklendi",
     "saved_other": "{{count}} işlem eklendi"
+  },
+  "backup": {
+    "restoreTitle": "Tüm veriler değiştirilsin mi?",
+    "restoreBody_one": "{{date}} tarihli yedekte {{count}} işlem var. Bu telefondaki tüm veriler yedektekilerle değiştirilecek.",
+    "restoreBody_other": "{{date}} tarihli yedekte {{count}} işlem var. Bu telefondaki tüm veriler yedektekilerle değiştirilecek.",
+    "restoreConfirm": "Değiştir",
+    "restored": "Yedek geri yüklendi",
+    "notBackup": "Bu dosya bir Money Tracker yedeği değil",
+    "newer": "Bu yedek uygulamanın daha yeni bir sürümünden. Önce uygulamayı güncelle.",
+    "broken": "Yedek dosyası bozuk",
+    "tooLarge": "Dosya bir yedek olamayacak kadar büyük"
   }
 }

@@ -9,7 +9,7 @@ import { CategoryTile } from '@/components/CategoryTile';
 import { Sky } from '@/components/Sky';
 import { GlassCircle, GlassPill, Txt } from '@/components/ui';
 import { ACCOUNT_TYPE_ICONS, CATEGORY_COLORS, type AccountType } from '@/db/defaults';
-import { accountBalances, createAccount, setAccountArchived, updateAccount } from '@/db/repos/accounts';
+import { accountBalances, createAccount, setAccountArchived, setCurrentBalance, updateAccount } from '@/db/repos/accounts';
 import type { AccountInput } from '@/db/types';
 import { AmountSheet } from '@/features/plan/AmountSheet';
 import { useAccounts, type AccountView } from '@/hooks/useCatalog';
@@ -34,12 +34,15 @@ export function AccountsScreen() {
   const baseCurrency = useSettings((s) => s.baseCurrency);
   const accounts = useAccounts(true) ?? [];
   const balances = useQuery('balances', accountBalances).data ?? {};
-  const [editing, setEditing] = useState<{ id: string | null; draft: AccountInput } | null>(null);
+  // `balance` is what the user typed for today's balance (a debt for cards); null leaves it as it is.
+  const [editing, setEditing] = useState<{ id: string | null; draft: AccountInput; balance: number | null } | null>(null);
   const [limitSheet, setLimitSheet] = useState(false);
+  const [balanceSheet, setBalanceSheet] = useState(false);
 
   const open = (a: AccountView | null) =>
     setEditing({
       id: a?.id ?? null,
+      balance: null,
       draft: a
         ? { name: a.name, type: a.type, currency: a.currency, icon: a.icon, color: a.color, statementDay: a.statementDay, dueDay: a.dueDay, creditLimitMinor: a.creditLimitMinor, isShared: a.isShared }
         : { name: '', type: 'credit_card', currency: baseCurrency, icon: ACCOUNT_TYPE_ICONS.credit_card, color: CATEGORY_COLORS[4], statementDay: null, dueDay: null, creditLimitMinor: null, isShared: false },
@@ -49,8 +52,12 @@ export function AccountsScreen() {
     if (!editing) return;
     if (!editing.draft.name.trim()) return showToast({ message: t('accounts.needName') });
     try {
-      if (editing.id) await updateAccount(db, editing.id, editing.draft);
-      else await createAccount(db, editing.draft);
+      let id = editing.id;
+      if (id) await updateAccount(db, id, editing.draft);
+      else id = await createAccount(db, editing.draft);
+      if (editing.balance !== null) {
+        await setCurrentBalance(db, id, editing.draft.type === 'credit_card' ? -editing.balance : editing.balance);
+      }
       bumpData();
       setEditing(null);
     } catch {
@@ -60,6 +67,10 @@ export function AccountsScreen() {
 
   const draft = editing?.draft;
   const patch = (p: Partial<AccountInput>) => editing && setEditing({ ...editing, draft: { ...editing.draft, ...p } });
+  const isCard = draft?.type === 'credit_card';
+  // Today's balance shown in the editor: what was typed, else the stored one (as a debt for cards).
+  const stored = editing?.id ? (balances[editing.id] ?? 0) : null;
+  const shownBalance = editing?.balance ?? (stored === null ? null : isCard ? -stored : stored);
 
   return (
     <View style={styles.flex}>
@@ -96,6 +107,22 @@ export function AccountsScreen() {
                 {t('accounts.currency')}
               </Txt>
               <ChipChoice value={draft.currency} onChange={(currency) => patch({ currency })} options={CURRENCY_OPTIONS} />
+              <GlassPill
+                icon={isCard ? 'credit_card' : 'account_balance_wallet'}
+                iconColor={colors.accent}
+                label={
+                  shownBalance === null
+                    ? isCard
+                      ? t('accounts.setDebt')
+                      : t('accounts.setBalance')
+                    : t(isCard ? 'accounts.debtValue' : 'accounts.balanceValue', { amount: money(shownBalance, draft.currency) })
+                }
+                onPress={() => setBalanceSheet(true)}
+                style={styles.limit}
+              />
+              <Txt tone="muted" size={11.5}>
+                {t('accounts.balanceHint')}
+              </Txt>
               {draft.type === 'credit_card' && (
                 <>
                   <Txt tone="soft" weight="bold" size={12}>
@@ -160,18 +187,38 @@ export function AccountsScreen() {
                   {a.archived ? ` · ${t('accounts.archived')}` : ''}
                 </Txt>
               </View>
-              <View style={styles.balance}>
-                <Txt tone="muted" size={10.5}>
-                  {t('accounts.balance')}
-                </Txt>
-                <Txt display="regular" size={13} style={(balances[a.id] ?? 0) >= 0 ? { color: colors.income } : null}>
-                  {money(balances[a.id] ?? 0, a.currency, { showPlus: true })}
-                </Txt>
-              </View>
+              {(() => {
+                const bal = balances[a.id] ?? 0;
+                const debt = a.type === 'credit_card' && bal < 0;
+                return (
+                  <View style={styles.balance}>
+                    <Txt tone="muted" size={10.5}>
+                      {debt ? t('accounts.debt') : t('accounts.balance')}
+                    </Txt>
+                    <Txt display="regular" size={13} style={!debt && bal >= 0 ? { color: colors.income } : null}>
+                      {debt ? money(-bal, a.currency) : money(bal, a.currency, { showPlus: true })}
+                    </Txt>
+                  </View>
+                );
+              })()}
             </Pressable>
           ))}
         </Section>
       </ScrollView>
+
+      {balanceSheet && editing && draft && (
+        <AmountSheet
+          title={isCard ? t('accounts.debtNow') : t('accounts.balanceNow')}
+          subtitle={draft.name || undefined}
+          currency={draft.currency}
+          initial={Math.max(0, shownBalance ?? 0)}
+          onSubmit={(v) => {
+            setEditing({ ...editing, balance: v });
+            setBalanceSheet(false);
+          }}
+          onClose={() => setBalanceSheet(false)}
+        />
+      )}
 
       {limitSheet && draft && (
         <AmountSheet

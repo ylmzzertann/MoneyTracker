@@ -45,10 +45,10 @@ export async function exportCsv(
       t(`kind.${r.kind}`),
       csvNumber(fromMinor(r.amount_minor, r.currency), decimals, csv),
       r.currency,
-      r.account_name,
+      r.kind === 'transfer' ? `${r.account_name ?? ''} → ${r.transfer_account_name ?? ''}` : r.account_name,
       r.merchant_name,
-      opts.categoryById.get(r.category_id)?.label ?? '',
-      csvNumber(fromMinor(r.split_amount_minor, r.currency), decimals, csv),
+      r.category_id ? (opts.categoryById.get(r.category_id)?.label ?? '') : '',
+      r.split_amount_minor === null ? '' : csvNumber(fromMinor(r.split_amount_minor, r.currency), decimals, csv),
       r.channel ? t(`channel.${r.channel}`) : '',
       r.note,
     ];

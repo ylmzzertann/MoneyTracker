@@ -8,8 +8,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Sky } from '@/components/Sky';
 import { Chip, GlassCircle, GlassPill, Txt, useGlass } from '@/components/ui';
-import { createTransaction, getTransaction, listTransactions, restoreTransaction, softDeleteTransaction } from '@/db/repos/transactions';
-import type { TransactionListRow, TxKind } from '@/db/types';
+import {
+  createTransaction,
+  createTransfer,
+  getTransaction,
+  getTransfer,
+  listTransactions,
+  restoreTransaction,
+  softDeleteTransaction,
+} from '@/db/repos/transactions';
+import type { EntryKind, TransactionListRow } from '@/db/types';
 import { NAV_HEIGHT } from '@/features/nav/SectionNav';
 import { totals } from '@/features/reports/aggregate';
 import { useCategories } from '@/hooks/useCatalog';
@@ -24,7 +32,7 @@ import { categoryTone, font, useTheme } from '@/theme';
 
 import { TxRow } from './TxRow';
 
-type KindFilter = 'all' | TxKind;
+type KindFilter = 'all' | EntryKind;
 
 export function ActivityScreen() {
   const { t } = useTranslation();
@@ -85,7 +93,7 @@ export function ActivityScreen() {
     s.data.push(r);
     const base = baseById.get(r.id) ?? 0;
     if (r.kind === 'expense') s.expense += base;
-    else s.income += base;
+    else if (r.kind === 'income') s.income += base;
   }
 
   const remove = async (row: TransactionListRow) => {
@@ -101,10 +109,19 @@ export function ActivityScreen() {
   };
 
   const duplicate = async (row: TransactionListRow) => {
-    const tx = await getTransaction(db, row.id);
-    if (!tx) return;
-    const { id: _id, ...input } = tx;
-    const newId = await createTransaction(db, { ...input, occurredAt: toLocalISO(new Date()), externalId: null, source: 'manual' });
+    const now = toLocalISO(new Date());
+    let newId: string;
+    if (row.kind === 'transfer') {
+      const tr = await getTransfer(db, row.id);
+      if (!tr) return;
+      const { id: _id, ...input } = tr;
+      newId = await createTransfer(db, { ...input, occurredAt: now, externalId: null, source: 'manual' });
+    } else {
+      const tx = await getTransaction(db, row.id);
+      if (!tx) return;
+      const { id: _id, ...input } = tx;
+      newId = await createTransaction(db, { ...input, occurredAt: now, externalId: null, source: 'manual' });
+    }
     bumpData();
     showToast({
       message: t('transactions.duplicated'),
@@ -181,6 +198,7 @@ export function ActivityScreen() {
         <Chip label={t('common.all')} selected={kind === 'all' && !categoryId} onPress={() => { setKind('all'); setCategoryId(null); }} />
         <Chip label={t('kind.expense')} selected={kind === 'expense' && !categoryId} onPress={() => { setKind('expense'); setCategoryId(null); }} />
         <Chip label={t('kind.income')} selected={kind === 'income' && !categoryId} onPress={() => { setKind('income'); setCategoryId(null); }} />
+        <Chip label={t('kind.transfer')} selected={kind === 'transfer' && !categoryId} onPress={() => { setKind('transfer'); setCategoryId(null); }} />
         {root && !topCats.some((c) => c.id === root.id) && (
           <Chip label={root.label} icon={root.iconName} selected onPress={() => setCategoryId(null)} />
         )}

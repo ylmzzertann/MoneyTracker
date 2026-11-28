@@ -106,6 +106,9 @@ export const ICONS = {
   swap_horiz: 'arrow.left.arrow.right',
   undo: 'arrow.uturn.backward',
   done_all: 'checkmark.circle.fill',
+  swap_vert: 'arrow.up.arrow.down',
+  backup: 'icloud.and.arrow.up',
+  restore: 'clock.arrow.circlepath',
 } as const satisfies Partial<Record<AndroidSymbol, SFSymbol>>;
 
 export type IconName = keyof typeof ICONS;

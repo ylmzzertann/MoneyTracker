@@ -12,16 +12,19 @@ import { Icon } from '@/components/Icon';
 import { Orb } from '@/components/Orb';
 import { Sky } from '@/components/Sky';
 import { Chip, GlassCircle, GlassPill, Segmented, Txt, useGlass } from '@/components/ui';
+import { loadRates } from '@/db/repos/fx';
 import { createInstallmentPurchase } from '@/db/repos/installments';
 import { advanceRule, getRule } from '@/db/repos/recurring';
-import { createTransaction, getTransaction, updateTransaction } from '@/db/repos/transactions';
-import type { TransactionInput, TxKind } from '@/db/types';
+import { createTransaction, createTransfer, getTransaction, getTransfer, updateTransaction, updateTransfer } from '@/db/repos/transactions';
+import type { EntryKind, TransactionInput, TransferInput, TxKind } from '@/db/types';
+import { AmountSheet } from '@/features/plan/AmountSheet';
 import { INSTALLMENT_CHOICES, splitInstallments } from '@/features/plan/installments';
 import { checkBudgetAlerts } from '@/features/plan/usePlanRunner';
-import { useAccounts, useCategories } from '@/hooks/useCatalog';
+import { useAccounts, useCategories, type AccountView } from '@/hooks/useCatalog';
 import { useFormat } from '@/hooks/useFormat';
 import { useQuery } from '@/hooks/useQuery';
 import { isSameDay, parseLocalISO, startOfDay, toLocalISO } from '@/lib/dates';
+import { convertMinor } from '@/lib/fx';
 import { bumpData } from '@/store/dataVersion';
 import { useSettings } from '@/store/settings';
 import { showToast } from '@/store/toast';
@@ -31,6 +34,14 @@ import { AmountDial } from './AmountDial';
 import { CategoryPicker } from './CategoryPicker';
 import { DayStrip } from './DayStrip';
 import { Keypad } from './Keypad';
+import { TransferPicker } from './TransferPicker';
+
+/** Where money usually goes from an account: a bank pays the card, a card is paid from a bank. */
+function defaultTarget(accounts: AccountView[], from: AccountView | undefined): AccountView | undefined {
+  const others = accounts.filter((a) => a.id !== from?.id);
+  const preferred = from?.type === 'credit_card' ? others.find((a) => a.type === 'bank') : others.find((a) => a.type === 'credit_card');
+  return preferred ?? others[0];
+}
 
 export function AddScreen() {
   const { t } = useTranslation();
@@ -39,7 +50,7 @@ export function AddScreen() {
   const { width, height } = useWindowDimensions();
   const { colors } = useTheme();
   const glass = useGlass();
-  const params = useLocalSearchParams<{ id?: string; categoryId?: string; kind?: TxKind; ruleId?: string; due?: string }>();
+  const params = useLocalSearchParams<{ id?: string; categoryId?: string; kind?: EntryKind; ruleId?: string; due?: string }>();
   const editId = params.id ?? null;
   const { money } = useFormat();
   const catalog = useCategories();
@@ -50,12 +61,14 @@ export function AddScreen() {
   const setSettings = useSettings((s) => s.set);
   const baseCurrency = useSettings((s) => s.baseCurrency);
   const existing = useQuery(`tx:${editId ?? ''}`, (d) => (editId ? getTransaction(d, editId) : Promise.resolve(null))).data;
+  const existingTransfer = useQuery(`transfer:${editId ?? ''}`, (d) => (editId ? getTransfer(d, editId) : Promise.resolve(null))).data;
+  const fx = useQuery('fx', loadRates).data;
   // Paying a recurring bill: the rule fills in the form.
   const ruleId = editId ? null : (params.ruleId ?? null);
   const rule = useQuery(`rule:${ruleId ?? ''}`, (d) => (ruleId ? getRule(d, ruleId) : Promise.resolve(null))).data;
   const due = params.due ?? rule?.nextDue ?? null;
 
-  const [kind, setKind] = useState<TxKind>(params.kind === 'income' ? 'income' : 'expense');
+  const [kind, setKind] = useState<EntryKind>(params.kind === 'income' || params.kind === 'transfer' ? params.kind : 'expense');
   const [amount, setAmount] = useState(0);
   const [rootId, setRootId] = useState<string | null>(null);
   const [subId, setSubId] = useState<string | null>(null);
@@ -67,6 +80,11 @@ export function AddScreen() {
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [installments, setInstallments] = useState(1);
+  const [fromId, setFromId] = useState<string | null>(null);
+  const [toId, setToId] = useState<string | null>(null);
+  // Amount received on the other side of a cross-currency transfer, valid for the amount and accounts in `key`.
+  const [received, setReceived] = useState<{ key: string; value: number } | null>(null);
+  const [receivedSheet, setReceivedSheet] = useState(false);
 
   // Editing: copy the stored transaction into the form once it has loaded.
   if (existing && catalog && loadedId !== existing.id) {
@@ -81,6 +99,18 @@ export function AddScreen() {
     setDay(startOfDay(parseLocalISO(existing.occurredAt)));
     setMerchant(existing.merchantName ?? '');
   }
+  if (existingTransfer && loadedId !== existingTransfer.id) {
+    setLoadedId(existingTransfer.id);
+    setKind('transfer');
+    setAmount(existingTransfer.amountMinor);
+    setFromId(existingTransfer.fromAccountId);
+    setToId(existingTransfer.toAccountId);
+    setDay(startOfDay(parseLocalISO(existingTransfer.occurredAt)));
+    setReceived({
+      key: `${existingTransfer.amountMinor}:${existingTransfer.fromAccountId}:${existingTransfer.toAccountId}`,
+      value: existingTransfer.toAmountMinor,
+    });
+  }
   if (rule && catalog && loadedId !== `rule:${rule.id}`) {
     const root = catalog.rootOf(rule.categoryId);
     const dueDay = due ? startOfDay(parseLocalISO(due)) : startOfDay(new Date());
@@ -94,14 +124,28 @@ export function AddScreen() {
     setMerchant(rule.name);
   }
 
-  const list = catalog?.topLevel(kind) ?? [];
+  const isTransfer = kind === 'transfer';
+  const categoryKind: TxKind = kind === 'income' ? 'income' : 'expense';
+  const list = catalog?.topLevel(categoryKind) ?? [];
   const wanted = params.categoryId ?? (kind === 'expense' ? lastExpense : lastIncome);
   const wantedCat = wanted ? catalog?.byId.get(wanted) : undefined;
   const wantedOk = wantedCat && wantedCat.kind === kind ? wantedCat : undefined;
   const effRoot = rootId ?? (wantedOk ? (catalog?.rootOf(wantedOk.id)?.id ?? null) : (list[0]?.id ?? null));
   const effSub = rootId ? subId : wantedOk?.parentId ? wantedOk.id : null;
   const account = accounts?.find((a) => a.id === (accountId ?? lastAccountId)) ?? accounts?.[0];
-  const currency = account?.currency ?? baseCurrency;
+  const fromAccount = accounts?.find((a) => a.id === (fromId ?? accountId ?? lastAccountId)) ?? accounts?.[0];
+  const toAccount = accounts?.find((a) => a.id === toId && a.id !== fromAccount?.id) ?? defaultTarget(accounts ?? [], fromAccount);
+  const currency = (isTransfer ? fromAccount?.currency : account?.currency) ?? baseCurrency;
+  const crossCurrency = isTransfer && !!fromAccount && !!toAccount && fromAccount.currency !== toAccount.currency;
+  const receivedKey = `${amount}:${fromAccount?.id}:${toAccount?.id}`;
+  const toAmount = !crossCurrency
+    ? amount
+    : received?.key === receivedKey
+      ? received.value
+      : fx && fromAccount && toAccount
+        ? convertMinor(amount, fromAccount.currency, toAccount.currency, fx.rates)
+        : null;
+  const editedAt = existing?.occurredAt ?? existingTransfer?.occurredAt ?? null;
   const showInstallments = !editId && !rule && kind === 'expense' && account?.type === 'credit_card';
   const count = showInstallments ? installments : 1;
 
@@ -116,27 +160,66 @@ export function AddScreen() {
     showToast({ message });
   };
 
+  // Editing keeps the original time on the same day; a new entry gets now (today) or noon (another day).
+  const occurredAtFor = () => {
+    if (editedAt && isSameDay(parseLocalISO(editedAt), day)) return editedAt;
+    const now = new Date();
+    return toLocalISO(isSameDay(day, now) ? now : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12));
+  };
+
+  const finish = (message: string) => {
+    bumpData();
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    showToast({ message });
+    router.back();
+  };
+
+  const saveTransfer = async () => {
+    if (amount <= 0) return refuse(t('add.needAmount'));
+    if (!fromAccount || !toAccount || fromAccount.id === toAccount.id) return refuse(t('add.needTwoAccounts'));
+    if (!toAmount || toAmount <= 0) {
+      refuse(t('add.needRate'));
+      return setReceivedSheet(true);
+    }
+    const input: TransferInput = {
+      fromAccountId: fromAccount.id,
+      toAccountId: toAccount.id,
+      amountMinor: amount,
+      currency: fromAccount.currency,
+      toAmountMinor: toAmount,
+      occurredAt: occurredAtFor(),
+      note: existingTransfer?.note ?? existing?.note ?? null,
+      source: existingTransfer?.source ?? existing?.source ?? 'manual',
+    };
+    setSaving(true);
+    try {
+      if (editId) await updateTransfer(db, editId, input);
+      else await createTransfer(db, input);
+    } catch {
+      setSaving(false);
+      lift.set(withSpring(0));
+      return refuse(t('common.error'));
+    }
+    finish(editId ? t('add.updated') : t('add.savedTransfer'));
+  };
+
   const save = async () => {
     if (saving) return;
+    if (kind === 'transfer') return saveTransfer();
     const categoryId = effSub ?? effRoot;
     if (amount <= 0) return refuse(t('add.needAmount'));
     if (!categoryId) return refuse(t('add.needCategory'));
     if (!account) return refuse(t('add.needAccount'));
-    const keepTime = existing && isSameDay(parseLocalISO(existing.occurredAt), day);
-    const now = new Date();
-    const occurredAt = keepTime
-      ? existing.occurredAt
-      : toLocalISO(isSameDay(day, now) ? now : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12));
     const input: TransactionInput = {
       kind,
       accountId: account.id,
       amountMinor: amount,
       currency: account.currency,
-      occurredAt,
+      occurredAt: occurredAtFor(),
       merchantName: merchant.trim() || null,
-      note: existing?.note ?? null,
+      note: existing?.note ?? existingTransfer?.note ?? null,
       channel: catalog?.byId.get(categoryId)?.channel ?? existing?.channel ?? null,
-      source: rule ? 'recurring' : (existing?.source ?? 'manual'),
+      source: rule ? 'recurring' : (existing?.source ?? existingTransfer?.source ?? 'manual'),
       externalId: rule && due ? `rec:${rule.id}:${due}` : undefined,
       splits: [{ categoryId, amountMinor: amount }],
     };
@@ -153,15 +236,12 @@ export function AddScreen() {
       lift.set(withSpring(0));
       return refuse(t('common.error'));
     }
-    bumpData();
     setSettings(
       kind === 'expense'
         ? { lastAccountId: account.id, lastExpenseCategoryId: categoryId }
         : { lastAccountId: account.id, lastIncomeCategoryId: categoryId },
     );
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    showToast({ message: editId ? t('add.updated') : count > 1 ? t('add.savedInstallments', { count }) : t('add.saved') });
-    router.back();
+    finish(editId ? t('add.updated') : count > 1 ? t('add.savedInstallments', { count }) : t('add.saved'));
     void checkBudgetAlerts(db).catch(() => {});
   };
 
@@ -202,7 +282,7 @@ export function AddScreen() {
           <GlassCircle icon="close" label={t('common.close')} onPress={() => router.back()} />
           <Segmented
             accessibilityLabel={t('add.titleNew')}
-            itemWidth={78}
+            itemWidth={width >= 390 ? 76 : 70}
             value={kind}
             onChange={(k) => {
               setKind(k);
@@ -212,6 +292,7 @@ export function AddScreen() {
             options={[
               { value: 'expense', label: t('kind.expense') },
               { value: 'income', label: t('kind.income') },
+              { value: 'transfer', label: t('kind.transfer') },
             ]}
           />
           <GlassCircle icon={keypad ? 'donut_large' : 'dialpad'} label={keypad ? t('add.wheels') : t('add.keypad')} onPress={() => setKeypad(!keypad)} />
@@ -227,47 +308,87 @@ export function AddScreen() {
           )}
         </Animated.View>
 
-        <CategoryPicker
-          categories={list}
-          rootId={effRoot}
-          subId={effSub}
-          onChange={(r, s) => {
-            setRootId(r);
-            setSubId(s);
-          }}
-        />
-
-        <View style={styles.meta}>
-          {account && (
-            <GlassPill
-              icon={account.iconName}
-              iconColor={categoryTone(account.color).light}
-              label={account.name}
-              accessibilityLabel={`${t('add.account')}: ${account.name}`}
-              onPress={accounts && accounts.length > 1 ? cycleAccount : undefined}
-              style={styles.metaPill}
+        {isTransfer ? (
+          fromAccount && toAccount ? (
+            <TransferPicker
+              accounts={accounts ?? []}
+              fromId={fromAccount.id}
+              toId={toAccount.id}
+              onChange={(from, to) => {
+                setFromId(from);
+                setToId(to);
+              }}
             />
-          )}
-          {editingMerchant ? (
-            <View style={[styles.merchantInput, glass]}>
-              <Icon name="storefront" size={18} color={colors.textSoft} />
-              <TextInput
-                autoFocus
-                value={merchant}
-                onChangeText={setMerchant}
-                onSubmitEditing={() => setEditingMerchant(false)}
-                onBlur={() => setEditingMerchant(false)}
-                placeholder={t('add.merchantPlaceholder')}
-                placeholderTextColor={colors.textFaint}
-                returnKeyType="done"
-                accessibilityLabel={t('add.merchant')}
-                style={[styles.input, { color: colors.text, fontFamily: font.semibold }]}
-              />
-            </View>
           ) : (
-            <GlassPill icon="storefront" label={merchant || t('add.merchantAdd')} onPress={() => setEditingMerchant(true)} style={styles.metaPill} />
-          )}
-        </View>
+            <View style={styles.needAccounts}>
+              <Txt tone="soft" size={13.5} style={styles.needText}>
+                {t('add.needTwoAccounts')}
+              </Txt>
+              <GlassPill icon="add" iconColor={colors.accent} label={t('accounts.add')} onPress={() => router.push('/settings/accounts')} />
+            </View>
+          )
+        ) : (
+          <CategoryPicker
+            categories={list}
+            rootId={effRoot}
+            subId={effSub}
+            onChange={(r, s) => {
+              setRootId(r);
+              setSubId(s);
+            }}
+          />
+        )}
+
+        {isTransfer ? (
+          <View style={styles.meta}>
+            {crossCurrency && toAccount ? (
+              <GlassPill
+                icon="currency_exchange"
+                iconColor={colors.accent}
+                label={toAmount ? t('add.receives', { amount: money(toAmount, toAccount.currency) }) : t('add.receivedAdd')}
+                accessibilityLabel={t('add.receivedTitle')}
+                onPress={() => setReceivedSheet(true)}
+                style={styles.receivedPill}
+              />
+            ) : (
+              <Txt tone="faint" size={11.5} style={styles.transferHint}>
+                {t('add.transferHint')}
+              </Txt>
+            )}
+          </View>
+        ) : (
+          <View style={styles.meta}>
+            {account && (
+              <GlassPill
+                icon={account.iconName}
+                iconColor={categoryTone(account.color).light}
+                label={account.name}
+                accessibilityLabel={`${t('add.account')}: ${account.name}`}
+                onPress={accounts && accounts.length > 1 ? cycleAccount : undefined}
+                style={styles.metaPill}
+              />
+            )}
+            {editingMerchant ? (
+              <View style={[styles.merchantInput, glass]}>
+                <Icon name="storefront" size={18} color={colors.textSoft} />
+                <TextInput
+                  autoFocus
+                  value={merchant}
+                  onChangeText={setMerchant}
+                  onSubmitEditing={() => setEditingMerchant(false)}
+                  onBlur={() => setEditingMerchant(false)}
+                  placeholder={t('add.merchantPlaceholder')}
+                  placeholderTextColor={colors.textFaint}
+                  returnKeyType="done"
+                  accessibilityLabel={t('add.merchant')}
+                  style={[styles.input, { color: colors.text, fontFamily: font.semibold }]}
+                />
+              </View>
+            ) : (
+              <GlassPill icon="storefront" label={merchant || t('add.merchantAdd')} onPress={() => setEditingMerchant(true)} style={styles.metaPill} />
+            )}
+          </View>
+        )}
 
         {showInstallments && (
           <View style={styles.installments}>
@@ -310,6 +431,20 @@ export function AddScreen() {
           </Txt>
         </View>
       </View>
+
+      {receivedSheet && toAccount && (
+        <AmountSheet
+          title={t('add.receivedTitle')}
+          subtitle={toAccount.name}
+          currency={toAccount.currency}
+          initial={toAmount ?? 0}
+          onSubmit={(v) => {
+            setReceived({ key: receivedKey, value: v });
+            setReceivedSheet(false);
+          }}
+          onClose={() => setReceivedSheet(false)}
+        />
+      )}
     </View>
   );
 }
@@ -326,6 +461,10 @@ const styles = StyleSheet.create({
   installments: { marginTop: 10, gap: 4 },
   installmentChips: { gap: 8, paddingHorizontal: 16 },
   installmentHint: { textAlign: 'center' },
+  needAccounts: { alignItems: 'center', gap: 12, paddingHorizontal: 32, minHeight: 120, justifyContent: 'center' },
+  needText: { textAlign: 'center', lineHeight: 20 },
+  receivedPill: { height: 40, maxWidth: 300 },
+  transferHint: { textAlign: 'center', height: 40, lineHeight: 40 },
   arrows: { opacity: 0.7 },
   saveHint: { letterSpacing: 0.4 },
 });

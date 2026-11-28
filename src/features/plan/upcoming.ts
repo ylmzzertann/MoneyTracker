@@ -34,8 +34,9 @@ export function buildUpcoming(rules: RecurringRule[], cards: CardSummary[], now 
     const c = card.cycle;
     if (!c) continue;
     const lastDue = dayKey(c.lastDue);
-    if (lastDue >= today && card.lastStatementAmount > 0) {
-      out.push({ type: 'card', key: `${card.account.id}:${lastDue}`, due: lastDue, days: daysUntil(lastDue, now), card, amount: card.lastStatementAmount, closed: true });
+    // A statement that has been paid off (transfers into the card) is no longer due.
+    if (lastDue >= today && card.lastStatementDue > 0) {
+      out.push({ type: 'card', key: `${card.account.id}:${lastDue}`, due: lastDue, days: daysUntil(lastDue, now), card, amount: card.lastStatementDue, closed: true });
     }
     const nextDue = dayKey(c.nextDue);
     if (nextDue <= until && card.currentAmount > 0) {

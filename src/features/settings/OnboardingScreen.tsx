@@ -7,9 +7,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Orb } from '@/components/Orb';
 import { Sky } from '@/components/Sky';
-import { Segmented, Txt } from '@/components/ui';
+import { GlassPill, Segmented, Txt } from '@/components/ui';
 import { ACCOUNT_TYPE_ICONS } from '@/db/defaults';
 import { createAccount, listAccounts } from '@/db/repos/accounts';
+import { useBackup } from '@/features/backup/useBackup';
 import { deviceLanguage, deviceRegion } from '@/i18n';
 import { bumpData } from '@/store/dataVersion';
 import { regionDefaults, useSettings, type Region } from '@/store/settings';
@@ -27,6 +28,7 @@ export function OnboardingScreen() {
   const [region, setRegion] = useState<Region>(deviceRegion());
   const [currency, setCurrency] = useState(regionDefaults(deviceRegion()).baseCurrency);
   const [busy, setBusy] = useState(false);
+  const backups = useBackup();
 
   const start = async () => {
     if (busy) return;
@@ -110,6 +112,13 @@ export function OnboardingScreen() {
             {t('onboarding.start')}
           </Txt>
         </Pressable>
+
+        <GlassPill
+          icon="restore"
+          label={backups.busy ? '…' : t('onboarding.restore')}
+          onPress={backups.busy ? undefined : () => void backups.restore()}
+          style={styles.restore}
+        />
       </ScrollView>
     </View>
   );
@@ -121,4 +130,5 @@ const styles = StyleSheet.create({
   title: { letterSpacing: -1.2, lineHeight: 40 },
   block: { marginTop: 26, gap: 10 },
   start: { alignItems: 'center', gap: 12, marginTop: 44 },
+  restore: { alignSelf: 'center', marginTop: 18 },
 });

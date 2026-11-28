@@ -131,7 +131,7 @@ function CardPanel({ summary }: { summary: CardSummary }) {
   const cur = a.currency;
   const fmt = (d: Date) => date(d, { day: 'numeric', month: 'short' });
   const lastDueOpen = cycle ? dayKey(cycle.lastDue) >= dayKey(new Date()) : false;
-  const used = summary.currentAmount + (lastDueOpen ? summary.lastStatementAmount : 0) + summary.futureTotal;
+  const used = summary.currentAmount + (lastDueOpen ? summary.lastStatementDue : 0) + summary.futureTotal;
   const maxFuture = Math.max(1, ...summary.future.map((f) => f.total));
 
   const setDays = async (patch: Partial<Pick<Account, 'statementDay' | 'dueDay'>>) => {
@@ -166,8 +166,15 @@ function CardPanel({ summary }: { summary: CardSummary }) {
               <Txt tone="muted" size={11.5}>
                 {t('cards.dueOn', { date: fmt(cycle.lastDue) })}
               </Txt>
-              {lastDueOpen && summary.lastStatementAmount > 0 && <DueChip days={daysUntil(dayKey(cycle.lastDue))} />}
+              {lastDueOpen && summary.lastStatementDue > 0 && <DueChip days={daysUntil(dayKey(cycle.lastDue))} />}
             </View>
+            {summary.paidSinceClose > 0 && summary.lastStatementAmount > 0 && (
+              <Txt weight="semibold" size={11.5} style={{ color: summary.lastStatementDue === 0 ? colors.income : colors.textSoft }}>
+                {summary.lastStatementDue === 0
+                  ? t('cards.paid')
+                  : t('cards.leftToPay', { amount: money(summary.lastStatementDue, cur, { trimZeroCents: true }) })}
+              </Txt>
+            )}
           </View>
           <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
           <View style={styles.stat}>

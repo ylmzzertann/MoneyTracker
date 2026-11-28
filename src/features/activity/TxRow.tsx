@@ -14,6 +14,8 @@ import { parseLocalISO } from '@/lib/dates';
 import { categoryTone, tint, useTheme } from '@/theme';
 
 const ACTION_W = 96;
+/** Transfers are neither spending nor income, so they get a neutral tile. */
+const TRANSFER_COLOR = '#94A3B8';
 
 /**
  * One transaction. Swipe left to delete, swipe right to copy it to today,
@@ -36,14 +38,22 @@ export function TxRow({
   const { colors, isDark } = useTheme();
   const { money, date } = useFormat();
   const swipe = useRef<SwipeableMethods>(null);
-  const color = category?.color ?? '#94A3B8';
+  const transfer = row.kind === 'transfer';
+  const color = transfer ? TRANSFER_COLOR : (category?.color ?? '#94A3B8');
   const tone = categoryTone(color);
-  const title = row.merchantName ?? category?.label ?? '—';
+  const title = transfer ? `${row.accountName} → ${row.transferAccountName ?? '—'}` : (row.merchantName ?? category?.label ?? '—');
   const time = date(parseLocalISO(row.occurredAt), { hour: '2-digit', minute: '2-digit' });
-  const sub = [category?.label, row.accountName, time].filter(Boolean).join(' · ');
-  const amount = money(row.kind === 'income' ? row.amountMinor : -row.amountMinor, row.currency, { showPlus: row.kind === 'income' });
-  const tag =
-    row.installmentNo && row.installmentCount
+  const sub = [transfer ? t('kind.transfer') : category?.label, transfer ? row.note : row.accountName, time].filter(Boolean).join(' · ');
+  const amount = transfer
+    ? money(row.amountMinor, row.currency)
+    : money(row.kind === 'income' ? row.amountMinor : -row.amountMinor, row.currency, { showPlus: row.kind === 'income' });
+  const received =
+    transfer && row.transferCurrency && row.transferCurrency !== row.currency && row.transferAmountMinor !== null
+      ? money(row.transferAmountMinor, row.transferCurrency)
+      : null;
+  const tag = received
+    ? `→ ${received}`
+    : row.installmentNo && row.installmentCount
       ? t('transactions.installmentTag', { no: row.installmentNo, count: row.installmentCount })
       : row.recurringRuleId
         ? t('transactions.recurringTag')
@@ -100,7 +110,7 @@ export function TxRow({
         }}
         style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfaceRaised : colors.bg }]}>
         <View style={[styles.tileGap, { backgroundColor: colors.bg }]}>
-          <CategoryTile icon={category?.iconName ?? 'more_horiz'} color={color} size={36} soft />
+          <CategoryTile icon={transfer ? 'swap_horiz' : (category?.iconName ?? 'more_horiz')} color={color} size={36} soft />
         </View>
         <View style={styles.texts}>
           <Txt weight="semibold" size={15} numberOfLines={1}>
