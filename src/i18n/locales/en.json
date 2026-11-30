@@ -656,7 +656,16 @@
     "saveCount_one": "Save {{count}}",
     "saveCount_other": "Save {{count}}",
     "saved_one": "{{count}} transaction added",
-    "saved_other": "{{count}} transactions added"
+    "saved_other": "{{count}} transactions added",
+    "autoTitle": "Bring in bank texts automatically",
+    "autoBody": "When your bank texts you, your phone sends the message here. You only swipe to confirm.",
+    "autoStep1": "In the Shortcuts app, open Automation, create a new automation and pick Message.",
+    "autoStep2": "Choose your bank as the sender and set it to run immediately.",
+    "autoStep3": "Add the “URL Encode” action and give it the message’s content.",
+    "autoStep4": "Add “Open URLs”: paste the link below and put the encoded text right after it.",
+    "autoAndroid": "With an automation app you can open the link below, followed by the message text, whenever your bank texts you.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied"
   },
   "backup": {
     "restoreTitle": "Replace all data?",

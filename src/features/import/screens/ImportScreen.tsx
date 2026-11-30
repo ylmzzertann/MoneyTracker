@@ -1,19 +1,23 @@
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CategoryTile } from '@/components/CategoryTile';
 import { Icon } from '@/components/Icon';
 import { Sky } from '@/components/Sky';
-import { Card, Eyebrow, ScreenHeader, Txt } from '@/components/ui';
+import { Card, Eyebrow, GlassPill, ScreenHeader, Txt } from '@/components/ui';
 import { useFormat } from '@/hooks/useFormat';
 import { useSettings } from '@/store/settings';
-import { useTheme } from '@/theme';
+import { showToast } from '@/store/toast';
+import { font, useTheme } from '@/theme';
 import type { IconName } from '@/theme/icons';
 
 import { draftFromGrid, draftFromText, parseDefaults, useImportDraft, type ImportDraft } from '../draft';
+import { linkText } from '../link';
 import { ImportError } from '../parse/source';
 import { pickStatementFile, readClipboardText } from '../readSource';
 
@@ -29,14 +33,21 @@ export function ImportScreen() {
   const setDraft = useImportDraft((s) => s.setDraft);
   const [busy, setBusy] = useState<Busy>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  // The linked text the user has moved on from (by pasting or picking a file).
+  const [handledLink, setHandledLink] = useState<string | null>(null);
+  // A bank message sent here by a link, e.g. from an iOS Shortcuts automation.
+  const fromLink = linkText(useLocalSearchParams<{ text?: string | string[] }>().text);
 
   // Pasted messages stay in memory only while this flow is open.
   useEffect(() => () => setDraft(null), [setDraft]);
 
   const defaults = parseDefaults(region, language);
+  const problemText = (e: unknown) => (e instanceof ImportError ? t(`import.problem.${e.problem}`) : t('common.error'));
   const run = async (kind: Exclude<Busy, null>, read: () => Promise<ImportDraft | null>) => {
     setBusy(kind);
     setProblem(null);
+    setHandledLink(fromLink);
     try {
       const draft = await read();
       if (draft) {
@@ -44,13 +55,43 @@ export function ImportScreen() {
         router.push('/import/review');
       }
     } catch (e) {
-      setProblem(e instanceof ImportError ? t(`import.problem.${e.problem}`) : t('common.error'));
+      setProblem(problemText(e));
     } finally {
       setBusy(null);
     }
   };
 
   const paste = () => run('paste', async () => draftFromText(await readClipboardText(), defaults, new Date()));
+
+  // Linked text is read right away; if it holds no transaction, the reason shows until the user tries something else.
+  const linkProblem = (() => {
+    if (!fromLink || fromLink === handledLink) return null;
+    try {
+      draftFromText(fromLink, defaults, new Date());
+      return null;
+    } catch (e) {
+      return problemText(e);
+    }
+  })();
+  const openLinkText = useEffectEvent((text: string) => {
+    try {
+      setDraft(draftFromText(text, defaults, new Date()));
+      router.push('/import/review');
+    } catch {
+      // Shown through linkProblem.
+    }
+  });
+  useEffect(() => {
+    if (fromLink) openLinkText(fromLink);
+  }, [fromLink]);
+  const shownProblem = problem ?? linkProblem;
+
+  // The address an automation opens, with the message appended (exp://… in Expo Go, moneytracker://… in the app).
+  const linkTemplate = Linking.createURL('import', { queryParams: { text: '' } });
+  const copyLink = async () => {
+    await Clipboard.setStringAsync(linkTemplate);
+    showToast({ message: t('import.linkCopied') });
+  };
   const pickFile = () =>
     run('file', async () => {
       const file = await pickStatementFile();
@@ -61,7 +102,8 @@ export function ImportScreen() {
     <View style={styles.flex}>
       <Sky />
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40, paddingHorizontal: 16 }}>
-        <ScreenHeader title={t('import.title')} backLabel={t('common.back')} onBack={() => router.back()} />
+        {/* Opened from a link there may be nothing to go back to. */}
+        <ScreenHeader title={t('import.title')} backLabel={t('common.back')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
         <Txt tone="soft" size={14} style={styles.intro}>
           {t('import.intro')}
         </Txt>
@@ -86,14 +128,55 @@ export function ImportScreen() {
             onPress={() => void pickFile()}
           />
 
-          {problem && (
+          {shownProblem && (
             <View accessibilityLiveRegion="polite" style={[styles.problem, { backgroundColor: isDark ? 'rgba(251,191,36,0.12)' : 'rgba(251,191,36,0.18)' }]}>
               <Icon name="warning" size={18} color={colors.warning} />
               <Txt size={13} weight="semibold" style={[styles.flex, { color: isDark ? colors.warning : colors.text }]}>
-                {problem}
+                {shownProblem}
               </Txt>
             </View>
           )}
+
+          <Card>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: guideOpen }}
+              onPress={() => setGuideOpen(!guideOpen)}
+              style={styles.sourceRow}>
+              <CategoryTile icon="bolt" color="#FACC15" size={44} soft />
+              <View style={styles.flex}>
+                <Txt weight="bold" size={14.5}>
+                  {t('import.autoTitle')}
+                </Txt>
+                <Txt tone="muted" size={12.5}>
+                  {t('import.autoBody')}
+                </Txt>
+              </View>
+              <Icon name={guideOpen ? 'expand_more' : 'chevron_right'} size={22} color={colors.textMuted} />
+            </Pressable>
+            {guideOpen && (
+              <View style={styles.guide}>
+                {Platform.OS === 'ios' || Platform.OS === 'web' ? (
+                  <>
+                    <Step icon="settings" text={t('import.autoStep1')} />
+                    <Step icon="sms" text={t('import.autoStep2')} />
+                    <Step icon="content_copy" text={t('import.autoStep3')} />
+                    <Step icon="arrow_forward" text={t('import.autoStep4')} />
+                  </>
+                ) : (
+                  <Txt tone="soft" size={13} style={styles.guideText}>
+                    {t('import.autoAndroid')}
+                  </Txt>
+                )}
+                <View style={[styles.link, { boxShadow: `inset 0 0 0 1px ${colors.hairline}` }]}>
+                  <Txt selectable tone="soft" size={12} style={{ fontFamily: font.medium }} numberOfLines={2}>
+                    {linkTemplate}
+                  </Txt>
+                </View>
+                <GlassPill icon="content_copy" iconColor={colors.accent} label={t('import.copyLink')} onPress={() => void copyLink()} style={styles.copy} />
+              </View>
+            )}
+          </Card>
 
           <Card>
             <View style={styles.soonRow}>
@@ -193,6 +276,10 @@ const styles = StyleSheet.create({
   steps: { gap: 14 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  guide: { gap: 14, marginTop: 16 },
+  guideText: { lineHeight: 19 },
+  link: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  copy: { alignSelf: 'flex-start' },
   pressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
   dim: { opacity: 0.5 },
 });

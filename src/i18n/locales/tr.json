@@ -656,7 +656,16 @@
     "saveCount_one": "{{count}} işlemi kaydet",
     "saveCount_other": "{{count}} işlemi kaydet",
     "saved_one": "{{count}} işlem eklendi",
-    "saved_other": "{{count}} işlem eklendi"
+    "saved_other": "{{count}} işlem eklendi",
+    "autoTitle": "Banka SMS'lerini kendiliğinden getir",
+    "autoBody": "Bankadan mesaj gelince telefonun onu buraya göndersin; sen yalnızca kaydırıp onayla.",
+    "autoStep1": "Kestirmeler uygulamasında Otomasyon'a gir, yeni bir otomasyon oluştur ve Mesaj'ı seç.",
+    "autoStep2": "Gönderen olarak bankanı seç ve otomasyonu hemen çalışacak şekilde ayarla.",
+    "autoStep3": "“URL Kodla” (URL Encode) eylemini ekle ve girdisi olarak mesajın içeriğini ver.",
+    "autoStep4": "“URL'leri Aç” (Open URLs) eylemini ekle: aşağıdaki bağlantıyı yapıştır ve hemen arkasına kodlanmış metni koy.",
+    "autoAndroid": "Bir otomasyon uygulamasıyla, bankadan SMS geldiğinde aşağıdaki bağlantıyı mesaj metniyle birlikte açtırabilirsin.",
+    "copyLink": "Bağlantıyı kopyala",
+    "linkCopied": "Bağlantı kopyalandı"
   },
   "backup": {
     "restoreTitle": "Tüm veriler değiştirilsin mi?",
